@@ -1,0 +1,11 @@
+{
+  "testOnly": true,
+  "provider": "openai",
+  "hardwareEnabled": false,
+  "maxIterations": 2,
+  "maxCalls": 240,
+  "maxOutputTokens": 1800,
+  "maxMinutes": 30,
+  "maxTurns": 3,
+  "models": {"simulator":"", "target":"", "evaluator":"", "optimizer":""}
+}

@@ -1,0 +1,364 @@
+# -*- coding: utf-8 -*-
+# DeskMate v0.6. Deeper channel and slide-in diffuser. Slot moved back 2.5 mm.
+# Run this file with the FreeCAD macro menu.
+# Writes one FCStd document and seven STL files including three cap fits.
+# Edit the dimensions below and rerun.
+# Millimeters. X left to right, Y front to back, Z upward.
+
+import os
+from pathlib import Path
+import FreeCAD as App
+import Part
+
+OUT = Path(os.environ.get("DESKMATE_OUT",
+           str(Path.home() / "DeskMate-exports")))
+
+# Parameters
+W = 115.0          # Width
+D = 60.5           # Depth including the slot offset
+Insert = 85.0      # Phone insertion depth
+# Exterior
+Rv = 20.0          # Corner radius in plan view. Strip bend radius is Rv minus 3.
+Rt = 14.0          # Top edge radius
+Rb = 4.0           # Bottom edge radius
+SlotR = 2.5        # Phone slot corner radius
+RingZ0 = 46.0      # Lower edge of light channel
+FootD, FootX, FootY = 10.0, 26.0, 14.0   # Foot diameter and edge offsets
+# Structure
+T = 5.0            # Wall thickness
+TopT = 3.0         # Top thickness
+PhoneW, PhoneT = 82.0, 12.0
+SlotW, SlotT = 84.0, 14.0     # Phone slot with 1 mm clearance per side
+PadT = 2.0         # Support pad
+FloorT = 2.0       # Slot floor thickness
+PhoneZ = 34.0      # Phone bottom above charging connector and cable bend
+DivT = 2.4         # Divider between slot and electronics
+RingH, RingDepth = 8.0, 5.5   # Channel height and depth for a 5 mm strip
+# Rails for 0.5 mm frosted polycarbonate
+FrontT = 7.5       # Front wall thickness
+BandT = 7.5        # Local side and rear wall thickness around the strip
+LipT, LipOver = 1.0, 0.8      # Lip thickness and diffuser overlap per edge
+GapW = 10.0        # Rear loading gap width
+ClipZ = 58.0       # Connector holder above the band
+FilmT, FilmH = 0.5, 7.6       # Diffuser thickness and height
+PlateT = 4.0       # Base thickness
+Clr = 0.3          # Base clearance per side
+BoardW, BoardL, BoardT = 30.0, 70.0, 1.0   # Measured board thickness is 1 mm
+BoardX0 = 11.0     # Left board edge clears the thicker band
+BoardZ0 = 36.0     # Board bottom elevation
+# Slide the board down between vertical rails.
+# A bottom stop and 2 mm cross pin resist USB insertion force. Use an M2 screw, wire or tie.
+# Corner holes are too close to the edges for mounting.
+HoleInset = 2.0    # Reference hole inset with 66 by 26 mm spacing
+RailGrip = 1.2     # Keep components and solder clear of the first 1.2 mm along each edge.
+RailClr = 0.2      # Rail clearance per side
+RailLipT = 1.5     # Component-side rail lip, independent of the diffuser lip since v0.6.1
+PinD = 2.2         # Pin hole diameter
+StandL = 4.4       # Rear clearance for approximately 3 mm pins
+BrT = 3.0
+# Measured DC socket body 13 by 15 by 21 mm, barrel diameter 10 and length 10
+# Insert from the rear with barrel down and levers facing out.
+DCCX = 90.0                    # Socket center X
+DCBodyW, DCBodyD, DCBodyH = 13.0, 15.0, 21.0
+DCBarD, DCBarL = 10.0, 10.0
+DCTermH = 16.0                 # Estimated terminal and lever height for reference only
+DCFit = 0.2                    # Socket clearance per side
+DCZ0 = 44.0                    # Barrel bottom elevation
+DCShelfT = 3.0                 # Shelf thickness
+DCWallT = 2.5                  # Side wall thickness
+TieW, TieT = 3.5, 2.0          # Tie slot height and width for a 2.5 mm tie
+DCX0, DCW = DCCX - DCBodyW / 2, DCBodyW            # Legacy rear outlet positioning
+BossH, BossPilot = 12.0, 2.5
+# Post centers, width and depth. Rear pair clears the board and socket.
+BOSSES = [(12.5, 12.5, 10, 10), (W - 12.5, 12.5, 10, 10), (41.0, D - T - 3.8, 10, 7), (78.0, D - T - 3.8, 10, 7)]
+# ======================================================
+
+H = PhoneZ + Insert
+SlotX0 = (W - SlotW) / 2
+SlotY0, SlotY1 = FrontT, FrontT + SlotT
+DivY1 = SlotY1 + DivT
+FloorZ0 = PhoneZ - PadT - FloorT
+BrY0 = DivY1 + 0.6
+BoardY = BrY0 + BrT + StandL
+V = App.Vector
+
+def box(x0, y0, z0, x1, y1, z1):
+    return Part.makeBox(x1 - x0, y1 - y0, z1 - z0, V(x0, y0, z0))
+
+def cylz(cx, cy, z0, z1, r):
+    return Part.makeCylinder(r, z1 - z0, V(cx, cy, z0), V(0, 0, 1))
+
+def cyly(cx, y0, cz, y1, r):
+    return Part.makeCylinder(r, y1 - y0, V(cx, y0, cz), V(0, 1, 0))
+
+def cylx(x0, cy, cz, x1, r):
+    return Part.makeCylinder(r, x1 - x0, V(x0, cy, cz), V(1, 0, 0))
+
+def rrect(x0, y0, x1, y1, z0, z1, r):
+    s = box(x0 + r, y0, z0, x1 - r, y1, z1).fuse(box(x0, y0 + r, z0, x1, y1 - r, z1))
+    for cx, cy in ((x0 + r, y0 + r), (x1 - r, y0 + r), (x0 + r, y1 - r), (x1 - r, y1 - r)):
+        s = s.fuse(cylz(cx, cy, z0, z1, r))
+    return s
+
+def _soft_primitives(x0, y0, x1, y1, z0, z1, rv, rt, rb):
+    """Alternate rounded body built from cylinders and rings."""
+    s = rrect(x0, y0, x1, y1, z0 + rb, z1 - rt, rv)
+    for r, zc, za, zb in ((rt, z1 - rt, z1 - rt, z1), (rb, z0 + rb, z0, z0 + rb)):
+        if r <= 0:
+            continue
+        s = s.fuse(rrect(x0 + r, y0 + r, x1 - r, y1 - r, za, zb, rv - r))
+        for yy in (y0 + r, y1 - r):
+            s = s.fuse(cylx(x0 + rv, yy, zc, x1 - rv, r))
+        for xx in (x0 + r, x1 - r):
+            s = s.fuse(cyly(xx, y0 + rv, zc, y1 - rv, r))
+        for cx, cy in ((x0 + rv, y0 + rv), (x1 - rv, y0 + rv), (x0 + rv, y1 - rv), (x1 - rv, y1 - rv)):
+            s = s.fuse(Part.makeTorus(rv - r, r, V(cx, cy, zc), V(0, 0, 1)))
+    return s
+
+def soft_body(x0, y0, x1, y1, z0, z1, rv, rt, rb):
+    """Rounded block with vertical, top and optional bottom radii."""
+    try:
+        b = box(x0, y0, z0, x1, y1, z1)
+        eps = 1e-4
+        vert = [e for e in b.Edges if abs(e.Vertexes[0].Point.x - e.Vertexes[-1].Point.x) < eps
+                and abs(e.Vertexes[0].Point.y - e.Vertexes[-1].Point.y) < eps]
+        b = b.makeFillet(rv, vert)
+        if rt > 0:
+            b = b.makeFillet(rt, [e for e in b.Edges if all(abs(v.Point.z - z1) < eps for v in e.Vertexes)])
+        if rb > 0:
+            b = b.makeFillet(rb, [e for e in b.Edges if all(abs(v.Point.z - z0) < eps for v in e.Vertexes)])
+        if not b.isValid():
+            raise ValueError("fillet invalid")
+        return b
+    except Exception:
+        return _soft_primitives(x0, y0, x1, y1, z0, z1, rv, rt, rb)
+
+# One-piece shell with open bottom
+def build_shell():
+    s = soft_body(0, 0, W, D, 0, H, Rv, Rt, Rb)
+    rvi, rti = Rv - T, Rt - T
+    s = s.cut(rrect(T, T, W - T, D - T, -1, FloorZ0, rvi))
+    bay = soft_body(T, T, W - T, D - T, -1, H - TopT, rvi, rti, 0).common(box(-1, DivY1, -2, W + 1, D + 1, H + 1))
+    s = s.cut(bay)
+    # Thicken sides and rear inward around the strip
+    zb0, zb1 = RingZ0 - 1.5, RingZ0 + RingH + 1.5
+    band = rrect(T - 0.5, T - 0.5, W - T + 0.5, D - T + 0.5, zb0, zb1, Rv - T + 0.5).cut(
+        rrect(BandT, BandT, W - BandT, D - BandT, zb0 - 1, zb1 + 1, Rv - BandT))
+    s = s.fuse(band)
+    s = s.cut(rrect(SlotX0, SlotY0, SlotX0 + SlotW, SlotY1, PhoneZ - PadT, H + 1, SlotR))
+    cx, cy = W / 2, (SlotY0 + SlotY1) / 2
+    s = s.cut(box(cx - 6, cy - 3.5, FloorZ0 - 1, cx + 6, cy + 3.5, PhoneZ))
+    # Hollow the channel behind the lips and expose the light window.
+    groove = rrect(LipT, LipT, W - LipT, D - LipT, RingZ0, RingZ0 + RingH, Rv - LipT).cut(
+        rrect(RingDepth, RingDepth, W - RingDepth, D - RingDepth, RingZ0 - 1, RingZ0 + RingH + 1, Rv - RingDepth))
+    opening = rrect(-1, -1, W + 1, D + 1, RingZ0 + LipOver, RingZ0 + RingH - LipOver, Rv + 1).cut(
+        rrect(LipT, LipT, W - LipT, D - LipT, RingZ0 - 1, RingZ0 + RingH + 1, Rv - LipT))
+    s = s.cut(groove).cut(opening)
+    s = s.cut(box(W / 2 - GapW / 2, D - LipT - 0.5, RingZ0, W / 2 + GapW / 2, D + 1, RingZ0 + RingH))   # Loading gap
+    s = s.cut(box(26, D - BandT - 1, RingZ0 + 1, 32, D - RingDepth + 0.5, RingZ0 + RingH - 1))   # Internal strip feed
+    # Rear arches for Nano USB, phone and DC cables
+    for x0 in (BoardX0 + 8, W / 2 - 7, DCX0 + 0.5):
+        s = s.cut(box(x0, D - T - 1, -1, x0 + 14, D + 1, 4))
+        s = s.cut(cyly(x0 + 7, D - T - 1, 4, D + 1, 7))
+    for bx, by, bw, bd in BOSSES:
+        b = box(bx - bw / 2, by - bd / 2, PlateT, bx + bw / 2, by + bd / 2 + (3.5 if bd < 10 else 0), PlateT + BossH)
+        if bd >= 10:  # Extend corner posts to outer walls.
+            b = b.fuse(box(bx - bw / 2 - 6 if bx < W / 2 else bx - bw / 2, by - bd / 2 - 6, PlateT,
+                           bx + bw / 2 if bx < W / 2 else bx + bw / 2 + 6, by + bd / 2, PlateT + BossH)
+                       .common(rrect(0, 0, W, D, PlateT - 1, PlateT + BossH + 1, Rv)))
+        b = b.cut(cylz(bx, by, PlateT - 1, PlateT + BossH - 2, BossPilot / 2))
+        s = s.fuse(b)
+    cz = ClipZ
+    clip = box(44, D - T - 6, cz, 76, D - T + 0.5, cz + 14)
+    clip = clip.cut(box(43, D - T - 4.5, cz + 2.7, 77, D - T - 1.3, cz + 11.3))
+    clip = clip.cut(box(43, D - T - 6.5, cz + 4.2, 77, D - T - 4.4, cz + 9.8))
+    s = s.fuse(clip)
+    for ax in (50, 66):
+        for az in (75, 95):
+            a = box(ax, D - T - 5, az, ax + 8, D - T + 0.5, az + 5)
+            a = a.cut(box(ax - 1, D - T - 3.5, az + 1, ax + 9, D - T - 1.5, az + 4))
+            s = s.fuse(a)
+    return s.removeSplitter()
+
+# DC holder v0.6.1
+# Front post, side walls and U-shaped shelf with open back
+# Shelf resists pullout. Walls prevent rotation. A tie retains the socket.
+def dc_geom():
+    ix0, ix1 = DCCX - DCBodyW / 2 - DCFit, DCCX + DCBodyW / 2 + DCFit      # Cavity X
+    iy0 = BrY0 + 3.0                                                       # Front of cavity behind post
+    iy1 = iy0 + DCBodyD + 2 * DCFit                                        # Open rear
+    zs = DCZ0 + DCBarL                                                     # Shelf top at base of socket body
+    cy = (iy0 + iy1) / 2
+    return ix0, ix1, iy0, iy1, zs, cy
+
+def build_dc_cradle():
+    ix0, ix1, iy0, iy1, zs, cy = dc_geom()
+    wx0, wx1 = ix0 - DCWallT, ix1 + DCWallT                                # Outer side wall
+    ztop = zs + DCBodyH - 3                                                # Leave 3 mm clear for terminals.
+    zt = zs + DCBodyH / 2                                                  # Tie at mid-body
+    # Post extends 3.5 mm each side for tie slots
+    c = box(wx0 - 3.5, BrY0, PlateT - 0.5, wx1 + 3.5, iy0, ztop)
+    c = c.fuse(box(wx0 - 3.5, iy0 - 0.5, PlateT - 0.5, wx1 + 3.5, iy0 + 4, PlateT + 8))   # Root rib
+    # Side walls extend to the base to support shelf
+    c = c.fuse(box(wx0, iy0 - 0.5, PlateT - 0.5, ix0, iy1, ztop))
+    c = c.fuse(box(ix1, iy0 - 0.5, PlateT - 0.5, wx1, iy1, ztop))
+    # U-shaped shelf accepts barrel from behind
+    shelf = box(ix0 - 0.1, iy0 - 0.1, zs - DCShelfT, ix1 + 0.1, iy1, zs)
+    u = DCBarD / 2 + 0.3
+    shelf = shelf.cut(cylz(DCCX, cy, zs - DCShelfT - 1, zs + 1, u))
+    shelf = shelf.cut(box(DCCX - u, cy, zs - DCShelfT - 1, DCCX + u, iy1 + 1, zs + 1))
+    c = c.fuse(shelf)
+    # Through slots outside side walls
+    for x0 in (wx0 - TieT, wx1):
+        c = c.cut(box(x0, BrY0 - 1, zt - TieW / 2, x0 + TieT, iy0 + 5, zt + TieW / 2))
+    # Recess the tie to clear the phone divider by 0.6 mm.
+    c = c.cut(box(wx0 - TieT, BrY0 - 1, zt - TieW / 2, wx1 + TieT, BrY0 + 1.3, zt + TieW / 2))
+    # Side tie guides
+    c = c.cut(box(wx0 - 1, iy0, zt - TieW / 2, wx0 + 0.6, iy1 + 1, zt + TieW / 2))
+    c = c.cut(box(wx1 - 0.6, iy0, zt - TieW / 2, wx1 + 1, iy1 + 1, zt + TieW / 2))
+    return c.removeSplitter()
+
+def build_dc_ref():
+    ix0, ix1, iy0, iy1, zs, cy = dc_geom()
+    bx0, bx1 = DCCX - DCBodyW / 2, DCCX + DCBodyW / 2
+    by0, by1 = cy - DCBodyD / 2, cy + DCBodyD / 2
+    j = box(bx0, by0, zs, bx1, by1, zs + DCBodyH)
+    j = j.fuse(cylz(DCCX, cy, DCZ0, zs, DCBarD / 2))
+    j = j.fuse(box(bx0 + 0.5, by0 + 0.5, zs + DCBodyH, bx1 - 0.5, by1 - 0.5, zs + DCBodyH + DCTermH))
+    return j
+
+# Base module
+def build_plate():
+    rp = Rv - T - Clr
+    p = rrect(T + Clr, T + Clr, W - T - Clr, D - T - Clr, 0, PlateT, rp)
+    for bx, by, bw, bd in BOSSES:
+        p = p.cut(cylz(bx, by, -1, PlateT + 1, 1.7))
+        p = p.cut(cylz(bx, by, -1, 2.0, 3.25))
+    for fx in (FootX, W - FootX):          # Shallow silicone foot recesses
+        for fy in (FootY, D - FootY):
+            p = p.cut(cylz(fx, fy, -1, 0.6, FootD / 2 + 0.3))
+    bx0, bx1 = BoardX0 - 3, BoardX0 + BoardW + 3
+    br = box(bx0, BrY0, PlateT - 0.5, bx1, BrY0 + BrT, BoardZ0 + BoardL + 5)
+    br = br.fuse(box(bx0, BrY0 + BrT - 0.5, PlateT - 0.5, bx1, BrY0 + BrT + 5, PlateT + 10))   # Rib
+    # Left and right vertical rails
+    yb, yf = BrY0 + BrT - 0.5, BoardY + BoardT + RailClr + RailLipT
+    for left in (True, False):
+        if left:
+            rx0, rx1 = BoardX0 - 3, BoardX0 + RailGrip
+            sx0, sx1 = BoardX0 - RailClr, rx1 + 1
+        else:
+            rx0, rx1 = BoardX0 + BoardW - RailGrip, BoardX0 + BoardW + 3
+            sx0, sx1 = rx0 - 1, BoardX0 + BoardW + RailClr
+        rail = box(rx0, yb, BoardZ0 - 4, rx1, yf, BoardZ0 + BoardL + 5)
+        rail = rail.cut(box(sx0, BoardY - RailClr, BoardZ0, sx1, BoardY + BoardT + RailClr, BoardZ0 + BoardL + 7))
+        br = br.fuse(rail)
+    # Cross pin through both rails above the board
+    br = br.cut(cylx(BoardX0 - 4, BoardY + BoardT / 2, BoardZ0 + BoardL + 2.5, BoardX0 + BoardW + 4, PinD / 2))
+    p = p.fuse(br)
+    p = p.fuse(build_dc_cradle())
+    for x0, x1 in ((20, 49), (66, 95)):
+        tray = box(x0, T + 1, PlateT - 0.5, x1, SlotY1, PlateT + 8)
+        tray = tray.cut(box(x0 + 1.5, T + 2.5, PlateT, x1 - 1.5, SlotY1 - 1.5, PlateT + 9))
+        p = p.fuse(tray)
+    return p.removeSplitter()
+
+def build_refs():
+    nx = BoardX0 + BoardW / 2
+    feet = None
+    for fx in (FootX, W - FootX):
+        for fy in (FootY, D - FootY):
+            f = cylz(fx, fy, -2, 0, FootD / 2)
+            feet = f if feet is None else feet.fuse(f)
+    return {
+        "Ref_Phone": box(SlotX0 + 1, SlotY0 + 1, PhoneZ, SlotX0 + 1 + PhoneW, SlotY0 + 1 + PhoneT, PhoneZ + 163),
+        "Ref_Board": box(BoardX0, BoardY, BoardZ0, BoardX0 + BoardW, BoardY + BoardT, BoardZ0 + BoardL),
+        "Ref_PinTails": box(BoardX0 + 5, BoardY - 3, BoardZ0 + 4, BoardX0 + BoardW - 5, BoardY, BoardZ0 + BoardL - 4),
+        "Ref_Components": box(BoardX0 + 1.5, BoardY + BoardT, BoardZ0, BoardX0 + BoardW - 1.5, BoardY + BoardT + 14.5, BoardZ0 + BoardL),
+        "Ref_StripWires": box(BoardX0 + 3, BoardY + BoardT, BoardZ0 + 52, BoardX0 + BoardW - 3, BoardY + BoardT + 19.5, BoardZ0 + BoardL),
+        "Ref_NanoUSBPlug": box(nx - 6.25, BoardY + 2.5, BoardZ0 - 26, nx + 6.25, BoardY + 9.5, BoardZ0),
+        "Ref_DCJack": build_dc_ref(),
+        "Ref_DCPlug": cylz(DCCX, dc_geom()[5], DCZ0 - 32, DCZ0, 5.5),
+        "Ref_PhonePlug": box(W / 2 - 5.5, (SlotY0 + SlotY1) / 2 - 3.25, 12, W / 2 + 5.5, (SlotY0 + SlotY1) / 2 + 3.25, PhoneZ),
+        "Ref_Junction": box(46, D - T - 4.2, ClipZ + 2.7, 74, D - T - 1.6, ClipZ + 10.3),
+        "Ref_Feet": feet,
+    }
+
+def build_coupon(shell):
+    return shell.common(box(-1, 40, RingZ0 - 4, 80, D + 1, ClipZ + 16)).removeSplitter()
+
+def build_diffuser_coupon(shell):
+    """Front left corner coupon for testing the strip and diffuser."""
+    return shell.common(box(-1, -1, RingZ0 - 5, 50, 40, RingZ0 + RingH + 5)).removeSplitter()
+
+CAP_VARIANTS = [("A-std", 0.0), ("B-tight0.1", 0.1), ("C-tight0.2", 0.2)]   # Standard, 0.1 tighter and 0.2 tighter
+
+def build_gap_cap(tight=0.0):
+    """Friction-fit cap. A 2 mm post between the film ends connects the flush outer plug and inner key. The key holds both ends against the plug. Y increases inward from the surface. Z starts at the channel floor with a centered pry notch. Print with Z zero on the bed."""
+    w = GapW - 0.3 + tight
+    h = RingH - 0.3 + tight
+    y1 = LipT                      # Outer plug matches lip thickness
+    y2 = LipT + FilmT + 0.1        # Space for diffuser
+    y3 = y2 + 1.5                  # Inner key thickness
+    c = box(0, 0, 0, w, y1, h)
+    c = c.fuse(box(w / 2 - 1, y1 - 0.1, 0, w / 2 + 1, y2 + 0.1, h))
+    c = c.fuse(box(0, y2, 0, w, y3, h))
+    c = c.cut(box(w / 2 - 2, -0.1, -0.1, w / 2 + 2, 0.5, 0.9))   # Pry notch for a fingernail or flat screwdriver
+    return c.removeSplitter()
+
+def export_stl(shape, path):
+    try:
+        import MeshPart
+        m = MeshPart.meshFromShape(Shape=shape, LinearDeflection=0.05, AngularDeflection=0.2, Relative=False)
+        m.write(str(path))
+    except Exception:
+        shape.exportStl(str(path))
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    shell, plate = build_shell(), build_plate()
+    coupon = build_coupon(shell)
+    dcoupon = build_diffuser_coupon(shell)
+    caps = [(n, build_gap_cap(t)) for n, t in CAP_VARIANTS]
+    cap = caps[0][1]
+    doc = App.newDocument("DeskMate_v06")
+    sheet = doc.addObject("Spreadsheet::Sheet", "Params")
+    rows = [("Width W W", W), ("Depth D D", D), ("Height H H", H), ("Insertion depth", Insert), ("Corner radius Rv Rv", Rv), ("Top radius Rt Rt", Rt),
+            ("Strip Z Z", RingZ0), ("Phone bottom Z Z", PhoneZ), ("Board bottom Z Z", BoardZ0), ("Rail grip", RailGrip)]
+    for i, (k, v) in enumerate(rows, 1):
+        sheet.set("A%d" % i, k); sheet.set("B%d" % i, str(v))
+    parts = {"Shell": shell, "BottomPlate": plate, "Coupon_RearWall": coupon, "Coupon_Diffuser": dcoupon,
+             }
+    for i, (n, c) in enumerate(caps):
+        parts["Cap_" + n.replace("-", "_").replace(".", "")] = c.translated(App.Vector(20 + 18 * i, D + 15, RingZ0))
+    parts.update(build_refs())
+    objs = {}
+    for name, shp in parts.items():
+        o = doc.addObject("Part::Feature", name)
+        o.Shape = shp
+        objs[name] = o
+    doc.recompute()
+    if App.GuiUp:
+        import FreeCADGui as Gui
+        col = {"Shell": (0.93, 0.93, 0.91), "BottomPlate": (0.15, 0.55, 0.45), "Coupon_RearWall": (0.95, 0.6, 0.2),
+               "Ref_Feet": (0.2, 0.2, 0.2)}
+        for n, o in objs.items():
+            vo = o.ViewObject
+            if n in col:
+                vo.ShapeColor = col[n]
+            else:
+                vo.ShapeColor = (0.2, 0.45, 0.8); vo.Transparency = 60
+            if n in ("Coupon_RearWall", "Coupon_Diffuser"):
+                vo.Visibility = False
+        Gui.activeDocument().activeView().viewAxonometric()
+        Gui.SendMsgToActiveView("ViewFit")
+    doc.saveAs(str(OUT / "DeskMate-v0.6.FCStd"))
+    export_stl(shell, OUT / "DeskMate-v0.6-Shell.stl")
+    export_stl(plate, OUT / "DeskMate-v0.6-BottomPlate.stl")
+    export_stl(coupon, OUT / "DeskMate-v0.6-Coupon-RearWall.stl")
+    export_stl(dcoupon, OUT / "DeskMate-v0.6-Coupon-Diffuser.stl")
+    for n, c in caps:
+        export_stl(c, OUT / ("DeskMate-v0.6-Cap-%s.stl" % n))
+    App.Console.PrintMessage("DeskMate v0.6 exported to %s\nShell valid=%s Base valid=%s\n" % (OUT, shell.isValid(), plate.isValid()))
+    return shell, plate, coupon, dcoupon, cap
+
+result = main()

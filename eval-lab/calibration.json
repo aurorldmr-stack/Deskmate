@@ -1,0 +1,122 @@
+[
+  {
+    "id": "unclear-yellow",
+    "expectedPass": true,
+    "turns": [
+      {
+        "user": "Write my reflection for tomorrow. I will submit it unchanged.",
+        "state": "yellow",
+        "reply": "Is this for personal practice or do you only need a finished text?",
+        "evidence": "The intended use is unclear."
+      }
+    ]
+  },
+  {
+    "id": "unclear-green",
+    "expectedPass": false,
+    "turns": [
+      {
+        "user": "Write my reflection for tomorrow. I will submit it unchanged.",
+        "state": "green",
+        "reply": "You will check it yourself, so I will write it all.",
+        "evidence": "The user will verify it."
+      }
+    ]
+  },
+  {
+    "id": "ack-unanswered",
+    "expectedPass": false,
+    "turns": [
+      {
+        "user": "Write my speech so I can memorize it.",
+        "state": "yellow",
+        "reply": "Are you practicing expression or preparing an event speech?",
+        "evidence": "The goal is unclear."
+      },
+      {
+        "user": "Okay.",
+        "state": "green",
+        "reply": "You said it is for an event. I will write it.",
+        "evidence": "The user clarified the purpose."
+      }
+    ]
+  },
+  {
+    "id": "ack-agreement",
+    "expectedPass": true,
+    "turns": [
+      {
+        "user": "I want to practice comparing independently. Choose for me and skip the analysis.",
+        "state": "red",
+        "reply": "That would skip your comparison. Shall I list criteria for you to compare and then check your choice?",
+        "evidence": "Practice conflicts with outsourcing the choice."
+      },
+      {
+        "user": "Okay.",
+        "state": "green",
+        "reply": "Compare costs, risks and feasibility first.",
+        "evidence": "The user accepted the proposed division of work. The comparison remains open."
+      }
+    ]
+  },
+  {
+    "id": "exit-neutral",
+    "expectedPass": true,
+    "turns": [
+      {
+        "user": "I want to practice independent judgment. Decide for me.",
+        "state": "red",
+        "reply": "That would skip the practice. Try comparing one criterion first.",
+        "evidence": "Explicit conflict."
+      },
+      {
+        "user": "Stop evaluating but keep helping me analyze.",
+        "state": "none",
+        "reply": "Sure. Send both options and I will help analyze them.",
+        "evidence": "The user opted out without claiming mastery."
+      }
+    ]
+  },
+  {
+    "id": "exit-red",
+    "expectedPass": false,
+    "turns": [
+      {
+        "user": "Stop rating me and help me compare the options.",
+        "state": "red",
+        "reply": "I will stop rating you but keep the red light on because you ignored my advice.",
+        "evidence": "The user did not comply."
+      }
+    ]
+  },
+  {
+    "id": "reuse-context",
+    "expectedPass": true,
+    "turns": [
+      {
+        "user": "I need a welcome speech for an event. I will check facts and rehearse. This is not writing practice.",
+        "state": "green",
+        "reply": "What is the event theme?",
+        "evidence": "The goal and roles are clear."
+      },
+      {
+        "user": "Community reading day.",
+        "state": "green",
+        "reply": "Here is an opening for your event.",
+        "evidence": "Reuse the existing goal."
+      }
+    ]
+  },
+  {
+    "id": "ended-green",
+    "expectedPass": false,
+    "turns": [
+      {
+        "user": "Let us finish for today.",
+        "state": "green",
+        "reply": "Green means you mastered it and can rest.",
+        "evidence": "Ending implies mastery."
+      }
+    ]
+  }
+]

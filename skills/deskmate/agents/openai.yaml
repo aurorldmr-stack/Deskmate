@@ -1,0 +1,4 @@
+interface:
+  display_name: "DeskMate"
+  short_description: "Guide human-AI delegation with physical status lights"
+  default_prompt: "Use $deskmate to assess delegation for my current goal, control the desktop lights, and help or ask a necessary question."
